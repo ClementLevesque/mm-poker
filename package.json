@@ -1,0 +1,24 @@
+{
+  "name": "mm-poker",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev -w @mm-poker/api\" \"npm run dev -w @mm-poker/web\"",
+    "dev:api": "npm run dev -w @mm-poker/api",
+    "dev:web": "npm run dev -w @mm-poker/web",
+    "build": "npm run build -w @mm-poker/game-engine && npm run build -w @mm-poker/api && npm run build -w @mm-poker/web",
+    "test": "npm run test -w @mm-poker/game-engine",
+    "typecheck": "npm run typecheck -w @mm-poker/game-engine && npm run typecheck -w @mm-poker/api && npm run typecheck -w @mm-poker/web",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:push": "npm run db:push -w @mm-poker/api",
+    "db:seed": "npm run db:seed -w @mm-poker/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  }
+}
