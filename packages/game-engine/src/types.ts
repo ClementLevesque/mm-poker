@@ -1,3 +1,13 @@
+export const CARD_THEMES = ['pokemon', 'mtg', 'classic'] as const;
+
+export type CardTheme = (typeof CARD_THEMES)[number];
+
+export const CARD_THEME_LABELS: Record<CardTheme, string> = {
+  pokemon: 'Style Pokémon',
+  mtg: 'Style Magic',
+  classic: 'Style 52 cartes',
+};
+
 export const CATEGORIES = [
   'fruits',
   'legumes',

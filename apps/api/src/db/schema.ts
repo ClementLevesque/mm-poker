@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 export const userRoleEnum = pgEnum('user_role', ['player', 'admin']);
+export const cardThemeEnum = pgEnum('card_theme', ['pokemon', 'mtg', 'classic']);
 export const categoryEnum = pgEnum('product_category', [
   'fruits',
   'legumes',
@@ -18,7 +19,7 @@ export const categoryEnum = pgEnum('product_category', [
   'boucherie',
   'maree',
 ]);
-export const seasonStatusEnum = pgEnum('season_status', [
+export const competitionStatusEnum = pgEnum('competition_status', [
   'draft',
   'active',
   'completed',
@@ -46,26 +47,51 @@ export const users = pgTable('users', {
   displayName: text('display_name').notNull(),
   passwordHash: text('password_hash').notNull(),
   role: userRoleEnum('role').notNull().default('player'),
+  cardTheme: cardThemeEnum('card_theme').notNull().default('classic'),
   isBot: boolean('is_bot').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
 });
 
+export const sessions = pgTable('sessions', {
+  token: text('token').primaryKey(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const categories = pgTable('categories', {
+  id: categoryEnum('id').primaryKey(),
+  name: text('name').notNull(),
+  imageUrl: text('image_url'),
+  logoUrl: text('logo_url'),
+  color: text('color'),
+});
+
 export const products = pgTable('products', {
   id: serial('id').primaryKey(),
   externalId: text('external_id').notNull().unique(),
   name: text('name').notNull(),
-  category: categoryEnum('category').notNull(),
+  categoryId: categoryEnum('category_id')
+    .notNull()
+    .references(() => categories.id, { onDelete: 'restrict' }),
+  subcategory: text('subcategory'),
+  description: text('description'),
   imageUrl: text('image_url'),
+  labels: jsonb('labels').$type<string[]>().notNull().default([]),
   active: boolean('active').notNull().default(true),
 });
 
-export const seasons = pgTable('seasons', {
+export const competitions = pgTable('competitions', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   cyclesCount: integer('cycles_count').notNull().default(4),
-  status: seasonStatusEnum('status').notNull().default('draft'),
+  status: competitionStatusEnum('status').notNull().default('draft'),
   startedAt: timestamp('started_at', { withTimezone: true }),
   endedAt: timestamp('ended_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true })
@@ -77,9 +103,9 @@ export const cycles = pgTable(
   'cycles',
   {
     id: serial('id').primaryKey(),
-    seasonId: integer('season_id')
+    competitionId: integer('competition_id')
       .notNull()
-      .references(() => seasons.id, { onDelete: 'cascade' }),
+      .references(() => competitions.id, { onDelete: 'cascade' }),
     cycleNumber: integer('cycle_number').notNull(),
     kFactor: integer('k_factor').notNull().default(1),
     currentDay: integer('current_day').notNull().default(1), // 1..5
@@ -87,7 +113,12 @@ export const cycles = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true }),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
   },
-  (t) => [uniqueIndex('cycles_season_number_uidx').on(t.seasonId, t.cycleNumber)],
+  (t) => [
+    uniqueIndex('cycles_competition_number_uidx').on(
+      t.competitionId,
+      t.cycleNumber,
+    ),
+  ],
 );
 
 export const cycleParticipants = pgTable(
@@ -115,7 +146,9 @@ export const deckCards = pgTable(
       .notNull()
       .references(() => cycles.id, { onDelete: 'cascade' }),
     productId: integer('product_id').references(() => products.id),
-    category: categoryEnum('category'),
+    categoryId: categoryEnum('category_id').references(() => categories.id, {
+      onDelete: 'restrict',
+    }),
     value: integer('value'), // 1..13, null if joker
     isJoker: boolean('is_joker').notNull().default(false),
     position: integer('position').notNull(),

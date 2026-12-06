@@ -8,6 +8,9 @@ import {
   CATEGORY_LABELS,
   computeKFactor,
 } from '@mm-poker/game-engine';
+import { authRoutes } from './routes/auth.js';
+import { gameRoutes } from './routes/game.js';
+import { demoRoutes } from './routes/demo.js';
 
 const app = Fastify({ logger: true });
 
@@ -31,6 +34,10 @@ app.get('/api/health', async () => {
     },
   };
 });
+
+await app.register(authRoutes);
+await app.register(gameRoutes);
+await app.register(demoRoutes);
 
 const port = Number(process.env.API_PORT ?? 3001);
 
