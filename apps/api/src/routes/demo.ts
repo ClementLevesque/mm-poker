@@ -49,7 +49,7 @@ const switchSchema = z.object({
   userId: z.number().int().positive(),
 });
 
-export async function demoRoutes(app: FastifyInstance) {
+export const demoRoutes = async (app: FastifyInstance) => {
   app.addHook('preHandler', async (_request, reply) => {
     if (process.env.DEMO_MODE !== 'true') {
       return reply.code(403).send({ error: 'Mode démo désactivé' });
@@ -64,6 +64,7 @@ export async function demoRoutes(app: FastifyInstance) {
         displayName: users.displayName,
         role: users.role,
         cardTheme: users.cardTheme,
+        avatarUrl: users.avatarUrl,
       })
       .from(users)
       .where(eq(users.isBot, false))
@@ -176,6 +177,7 @@ export async function demoRoutes(app: FastifyInstance) {
         displayName: users.displayName,
         role: users.role,
         cardTheme: users.cardTheme,
+        avatarUrl: users.avatarUrl,
         isBot: users.isBot,
       })
       .from(users)

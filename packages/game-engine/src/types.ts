@@ -78,6 +78,10 @@ export interface EvaluatedHand {
   label: string;
   /** Lexicographical tie-breaker values, descending priority. */
   tieBreakers: number[];
+  /** IDs of the cards forming the core combination (for UI highlighting). */
+  contributingCardIds: string[];
+  /** Category when the hand is a category flush (5 or 7 of same category). */
+  highlightCategory?: Category;
 }
 
 export interface PlayerCycleInput {

@@ -42,7 +42,7 @@ const updateCategorySchema = z.object({
   logoUrl: z.string().url().nullable().optional(),
 });
 
-async function buildPlayState(userId: number, competitionId?: number) {
+const buildPlayState = async (userId: number, competitionId?: number) => {
   let competition: typeof competitions.$inferSelect | undefined;
   if (competitionId) {
     const [found] = await db
@@ -59,10 +59,75 @@ async function buildPlayState(userId: number, competitionId?: number) {
       .orderBy(desc(competitions.id))
       .limit(1);
     competition = active;
+
+    // Fallback to most recently completed competition so we can show the final cycle reveal
+    if (!competition) {
+      const [completed] = await db
+        .select()
+        .from(competitions)
+        .where(eq(competitions.status, 'completed'))
+        .orderBy(desc(competitions.id))
+        .limit(1);
+      competition = completed;
+    }
   }
 
   if (!competition) {
-    return { competition: null, cycle: null };
+    return { competition: null, cycle: null, lastCompletedCycle: null };
+  }
+
+  // Fetch the user's most recently completed cycle in this competition
+  const compCompletedCycles = await db
+    .select()
+    .from(cycles)
+    .where(
+      and(
+        eq(cycles.competitionId, competition.id),
+        eq(cycles.status, 'completed'),
+      ),
+    )
+    .orderBy(desc(cycles.cycleNumber));
+
+  let lastCompletedCycle: {
+    cycleId: number;
+    cycleNumber: number;
+    handLabel: string;
+    points: number;
+    position: number;
+    participantsCount: number;
+    myTotalPoints: number;
+    competitionCompleted: boolean;
+  } | null = null;
+
+  if (compCompletedCycles.length > 0) {
+    const latest = compCompletedCycles[0]!;
+    const completedIds = compCompletedCycles.map((c) => c.id);
+    const myCompResults = await db
+      .select()
+      .from(cycleResults)
+      .where(
+        and(
+          inArray(cycleResults.cycleId, completedIds),
+          eq(cycleResults.userId, userId),
+        ),
+      );
+    const latestRes = myCompResults.find((r) => r.cycleId === latest.id);
+    if (latestRes) {
+      const [partRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(cycleParticipants)
+        .where(eq(cycleParticipants.cycleId, latest.id));
+      lastCompletedCycle = {
+        cycleId: latest.id,
+        cycleNumber: latest.cycleNumber,
+        handLabel: latestRes.handLabel,
+        points: latestRes.points,
+        position: latestRes.position,
+        participantsCount: partRow?.count ?? 0,
+        myTotalPoints: myCompResults.reduce((sum, r) => sum + r.points, 0),
+        competitionCompleted: competition.status === 'completed',
+      };
+    }
   }
 
   const [activeCycle] = await db
@@ -78,7 +143,7 @@ async function buildPlayState(userId: number, competitionId?: number) {
     .limit(1);
 
   if (!activeCycle) {
-    return { competition, cycle: null };
+    return { competition, cycle: null, lastCompletedCycle };
   }
 
   const [participant] = await db
@@ -193,10 +258,11 @@ async function buildPlayState(userId: number, competitionId?: number) {
       status: todayBooster ? todayBooster.status : 'available',
       cards: boosterCards,
     },
+    lastCompletedCycle,
   };
 }
 
-export async function gameRoutes(app: FastifyInstance) {
+export const gameRoutes = async (app: FastifyInstance) => {
   app.get('/api/play', async (request, reply) => {
     const user = await requireUser(request, reply);
     if (!user) return;
@@ -344,58 +410,55 @@ export async function gameRoutes(app: FastifyInstance) {
         .where(eq(cycles.competitionId, comp.id))
         .orderBy(asc(cycles.cycleNumber));
 
-      // While competition is active, hide global leaderboard per game rules
-      if (comp.status !== 'completed') {
-        const cycleIds = compCycles.map((c) => c.id);
-        const myResults =
-          cycleIds.length > 0
-            ? await db
-                .select()
-                .from(cycleResults)
-                .where(
-                  and(
-                    inArray(cycleResults.cycleId, cycleIds),
-                    eq(cycleResults.userId, user.id),
-                  ),
-                )
-            : [];
+      const completedCycles = compCycles.filter((c) => c.status === 'completed');
+      const completedCycleIds = completedCycles.map((c) => c.id);
 
+      if (completedCycleIds.length === 0) {
         return {
           competition: comp,
           leaderboardUnlocked: false,
-          myResults: myResults.map((r) => ({
-            cycleNumber:
-              compCycles.find((c) => c.id === r.cycleId)?.cycleNumber ?? 0,
-            handLabel: r.handLabel,
-            points: r.points,
-          })),
           leaderboard: [],
+          cyclesHistory: [],
         };
       }
 
-      const cycleIds = compCycles.map((c) => c.id);
-      const allResults =
-        cycleIds.length > 0
-          ? await db
-              .select({
-                cycleId: cycleResults.cycleId,
-                userId: cycleResults.userId,
-                displayName: users.displayName,
-                isBot: users.isBot,
-                handLabel: cycleResults.handLabel,
-                position: cycleResults.position,
-                points: cycleResults.points,
-              })
-              .from(cycleResults)
-              .innerJoin(users, eq(cycleResults.userId, users.id))
-              .where(inArray(cycleResults.cycleId, cycleIds))
-          : [];
+      const [allResults, allCards] = await Promise.all([
+        db
+          .select({
+            cycleId: cycleResults.cycleId,
+            userId: cycleResults.userId,
+            displayName: users.displayName,
+            avatarUrl: users.avatarUrl,
+            isBot: users.isBot,
+            handLabel: cycleResults.handLabel,
+            position: cycleResults.position,
+            points: cycleResults.points,
+          })
+          .from(cycleResults)
+          .innerJoin(users, eq(cycleResults.userId, users.id))
+          .where(inArray(cycleResults.cycleId, completedCycleIds)),
+        db
+          .select()
+          .from(deckCards)
+          .where(
+            and(
+              inArray(deckCards.cycleId, completedCycleIds),
+              inArray(deckCards.status, ['community', 'hand']),
+            ),
+          )
+          .orderBy(asc(deckCards.revealedDay), asc(deckCards.id)),
+      ]);
 
+      const hydratedAll = await hydrateDeckCardRows(allCards);
+      const hydratedById = new Map(hydratedAll.map((c) => [c.deckCardId, c]));
+
+      // Build overall cumulative leaderboard across completed cycles
       const byUser = new Map<
         number,
         {
           userId: number;
           displayName: string;
+          avatarUrl: string | null;
           isBot: boolean;
           totalPoints: number;
           cycles: Array<{
@@ -409,12 +472,13 @@ export async function gameRoutes(app: FastifyInstance) {
 
       for (const r of allResults) {
         const cycleNumber =
-          compCycles.find((c) => c.id === r.cycleId)?.cycleNumber ?? 0;
+          completedCycles.find((c) => c.id === r.cycleId)?.cycleNumber ?? 0;
         let entry = byUser.get(r.userId);
         if (!entry) {
           entry = {
             userId: r.userId,
             displayName: r.displayName,
+            avatarUrl: r.avatarUrl,
             isBot: r.isBot,
             totalPoints: 0,
             cycles: [],
@@ -438,10 +502,45 @@ export async function gameRoutes(app: FastifyInstance) {
           cycles: row.cycles.sort((a, b) => a.cycleNumber - b.cycleNumber),
         }));
 
+      // Build detailed per-cycle history (community cards + every player's final 2 private cards)
+      const cyclesHistory = completedCycles.map((cycle) => {
+        const cycleCardRows = allCards.filter((c) => c.cycleId === cycle.id);
+        const communityCards = cycleCardRows
+          .filter((c) => c.status === 'community')
+          .map((c) => hydratedById.get(c.id)!)
+          .filter(Boolean);
+
+        const cycleStandings = allResults
+          .filter((r) => r.cycleId === cycle.id)
+          .sort((a, b) => a.position - b.position || b.points - a.points)
+          .map((r) => ({
+            userId: r.userId,
+            displayName: r.displayName,
+            avatarUrl: r.avatarUrl,
+            isBot: r.isBot,
+            position: r.position,
+            handLabel: r.handLabel,
+            points: r.points,
+            privateCards: cycleCardRows
+              .filter((c) => c.status === 'hand' && c.ownerUserId === r.userId)
+              .map((c) => hydratedById.get(c.id)!)
+              .filter(Boolean),
+          }));
+
+        return {
+          cycleId: cycle.id,
+          cycleNumber: cycle.cycleNumber,
+          resolvedAt: cycle.resolvedAt,
+          communityCards,
+          standings: cycleStandings,
+        };
+      });
+
       return {
         competition: comp,
         leaderboardUnlocked: true,
         leaderboard,
+        cyclesHistory,
       };
     },
   );
@@ -457,8 +556,75 @@ export async function gameRoutes(app: FastifyInstance) {
       .where(eq(userBadges.userId, user.id));
     const earnedMap = new Map(earned.map((e) => [e.badgeId, e.earnedAt]));
 
+    // Compute real podium trophies (1st / 2nd / 3rd) across all completed competitions
+    const completedComps = await db
+      .select()
+      .from(competitions)
+      .where(eq(competitions.status, 'completed'))
+      .orderBy(desc(competitions.endedAt));
+
+    const trophies: Array<{
+      competitionId: number;
+      competitionName: string;
+      totalPoints: number;
+      endedAt: Date | null;
+    }> = [];
+
+    if (completedComps.length > 0) {
+      const compIds = completedComps.map((c) => c.id);
+      const compCycles = await db
+        .select({ id: cycles.id, competitionId: cycles.competitionId })
+        .from(cycles)
+        .where(inArray(cycles.competitionId, compIds));
+
+      const cycleIds = compCycles.map((c) => c.id);
+      const allResults =
+        cycleIds.length > 0
+          ? await db
+              .select({
+                cycleId: cycleResults.cycleId,
+                userId: cycleResults.userId,
+                points: cycleResults.points,
+              })
+              .from(cycleResults)
+              .where(inArray(cycleResults.cycleId, cycleIds))
+          : [];
+
+      const cycleToComp = new Map(compCycles.map((c) => [c.id, c.competitionId]));
+      const totalsByComp = new Map<number, Map<number, number>>();
+
+      for (const r of allResults) {
+        const compId = cycleToComp.get(r.cycleId);
+        if (!compId) continue;
+        let userMap = totalsByComp.get(compId);
+        if (!userMap) {
+          userMap = new Map();
+          totalsByComp.set(compId, userMap);
+        }
+        userMap.set(r.userId, (userMap.get(r.userId) ?? 0) + r.points);
+      }
+
+      for (const comp of completedComps) {
+        const userMap = totalsByComp.get(comp.id);
+        if (!userMap || !userMap.has(user.id)) continue;
+        const ranked = [...userMap.entries()].sort((a, b) => b[1] - a[1]);
+        const myPoints = userMap.get(user.id)!;
+        // Standard competition ranking (ties share rank)
+        const rank = ranked.findIndex(([, pts]) => pts === myPoints) + 1;
+        if (rank === 1) {
+          trophies.push({
+            competitionId: comp.id,
+            competitionName: comp.name,
+            totalPoints: myPoints,
+            endedAt: comp.endedAt,
+          });
+        }
+      }
+    }
+
     return {
       user,
+      trophies,
       badges: allBadges.map((b) => ({
         ...b,
         earnedAt: earnedMap.get(b.id) ?? null,

@@ -16,7 +16,7 @@ export const DAYS_PER_CYCLE = 5;
  * Computes the shoe multiplier K for P players with permanent discard:
  * 5 community cards + P * (2 private + 5 days * 2 booster cards) = 5 + 12*P cards.
  */
-export function computeKFactor(playerCount: number): number {
+export const computeKFactor = (playerCount: number): number => {
   const safePlayers = Math.max(1, Math.floor(playerCount));
   const cardsNeeded =
     COMMUNITY_CARDS_COUNT +
@@ -31,10 +31,10 @@ export interface DeckProductPool {
 /**
  * Builds a shoe of (5 categories x 13 values x K) product cards + K jokers.
  */
-export function buildShoe(
+export const buildShoe = (
   kFactor: number,
   productPool?: Partial<Record<Category, ReadonlyArray<{ id: string; name: string }>>>,
-): Card[] {
+): Card[] => {
   const k = Math.max(1, Math.floor(kFactor));
   const cards: Card[] = [];
 
@@ -71,10 +71,10 @@ export function buildShoe(
 /**
  * Fisher-Yates shuffle returning a new array.
  */
-export function shuffleCards<T>(
+export const shuffleCards = <T,>(
   cards: readonly T[],
   rng: () => number = Math.random,
-): T[] {
+): T[] => {
   const copy = [...cards];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));

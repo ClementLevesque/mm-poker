@@ -12,19 +12,27 @@ import {
 } from './types.js';
 
 interface ResolvedCard {
+  id: string;
   category: Category;
   value: number;
 }
 
-function makeEval(rank: HandRank, tieBreakers: number[]): EvaluatedHand {
+const makeEval = (
+  rank: HandRank,
+  tieBreakers: number[],
+  contributingCardIds: string[] = [],
+  highlightCategory?: Category,
+): EvaluatedHand => {
   return {
     rank,
     label: HAND_RANK_LABELS[rank],
     tieBreakers,
+    contributingCardIds,
+    ...(highlightCategory ? { highlightCategory } : {}),
   };
 }
 
-export function compareEvaluatedHands(a: EvaluatedHand, b: EvaluatedHand): number {
+export const compareEvaluatedHands = (a: EvaluatedHand, b: EvaluatedHand): number => {
   if (a.rank !== b.rank) {
     return a.rank - b.rank;
   }
@@ -39,37 +47,48 @@ export function compareEvaluatedHands(a: EvaluatedHand, b: EvaluatedHand): numbe
   return 0;
 }
 
-function evaluateResolvedCards(cards: readonly ResolvedCard[]): EvaluatedHand {
+const evaluateResolvedCards = (cards: readonly ResolvedCard[]): EvaluatedHand => {
   if (cards.length === 0) {
-    return makeEval(HandRank.HighCard, []);
+    return makeEval(HandRank.HighCard, [], []);
   }
 
-  const byCategory = new Map<Category, number[]>();
-  const byValue = new Map<number, number>();
+  const byCategory = new Map<Category, ResolvedCard[]>();
+  const byValue = new Map<number, ResolvedCard[]>();
 
   for (const card of cards) {
     const catList = byCategory.get(card.category);
     if (catList) {
-      catList.push(card.value);
+      catList.push(card);
     } else {
-      byCategory.set(card.category, [card.value]);
+      byCategory.set(card.category, [card]);
     }
-    byValue.set(card.value, (byValue.get(card.value) ?? 0) + 1);
+    const valList = byValue.get(card.value);
+    if (valList) {
+      valList.push(card);
+    } else {
+      byValue.set(card.value, [card]);
+    }
   }
 
   // Sort value groups by (count desc, value desc)
   const valueGroups = [...byValue.entries()].sort((a, b) => {
-    if (b[1] !== a[1]) return b[1] - a[1];
+    if (b[1].length !== a[1].length) return b[1].length - a[1].length;
     return b[0] - a[0];
   });
 
-  const allValuesDesc = cards.map((c) => c.value).sort((a, b) => b - a);
+  const sortedCardsDesc = [...cards].sort((a, b) => b.value - a.value);
+  const allValuesDesc = sortedCardsDesc.map((c) => c.value);
 
   // 1. 7 cartes de même catégorie
-  for (const values of byCategory.values()) {
-    if (values.length >= 7) {
-      const top7 = [...values].sort((a, b) => b - a).slice(0, 7);
-      return makeEval(HandRank.SevenOfCategory, top7);
+  for (const [cat, catCards] of byCategory.entries()) {
+    if (catCards.length >= 7) {
+      const top7 = [...catCards].sort((a, b) => b.value - a.value).slice(0, 7);
+      return makeEval(
+        HandRank.SevenOfCategory,
+        top7.map((c) => c.value),
+        top7.map((c) => c.id),
+        cat,
+      );
     }
   }
 
@@ -77,93 +96,128 @@ function evaluateResolvedCards(cards: readonly ResolvedCard[]): EvaluatedHand {
   const secondGroup = valueGroups[1];
 
   // 2. 5 cartes (ou plus) de même valeur
-  if (topGroup[1] >= 5) {
-    return makeEval(HandRank.FiveOfAKind, [topGroup[0]]);
+  if (topGroup[1].length >= 5) {
+    return makeEval(
+      HandRank.FiveOfAKind,
+      [topGroup[0]],
+      topGroup[1].map((c) => c.id),
+    );
   }
 
   // 3. Carré (4 de même valeur + 1 kicker)
-  if (topGroup[1] === 4) {
+  if (topGroup[1].length === 4) {
     const kickers = allValuesDesc.filter((v) => v !== topGroup[0]).slice(0, 1);
-    return makeEval(HandRank.FourOfAKind, [topGroup[0], ...kickers]);
+    return makeEval(
+      HandRank.FourOfAKind,
+      [topGroup[0], ...kickers],
+      topGroup[1].map((c) => c.id),
+    );
   }
 
   // 4. 5 cartes de même catégorie (inclut 6 cartes de même catégorie -> top 5)
-  let bestFlushValues: number[] | null = null;
-  for (const values of byCategory.values()) {
-    if (values.length >= 5) {
-      const top5 = [...values].sort((a, b) => b - a).slice(0, 5);
+  let bestFlush: { cat: Category; cards: ResolvedCard[]; values: number[] } | null =
+    null;
+  for (const [cat, catCards] of byCategory.entries()) {
+    if (catCards.length >= 5) {
+      const top5 = [...catCards].sort((a, b) => b.value - a.value).slice(0, 5);
+      const top5Vals = top5.map((c) => c.value);
       if (
-        !bestFlushValues ||
+        !bestFlush ||
         compareEvaluatedHands(
-          makeEval(HandRank.FiveOfCategory, top5),
-          makeEval(HandRank.FiveOfCategory, bestFlushValues),
+          makeEval(HandRank.FiveOfCategory, top5Vals),
+          makeEval(HandRank.FiveOfCategory, bestFlush.values),
         ) > 0
       ) {
-        bestFlushValues = top5;
+        bestFlush = { cat, cards: top5, values: top5Vals };
       }
     }
   }
-  if (bestFlushValues) {
-    return makeEval(HandRank.FiveOfCategory, bestFlushValues);
+  if (bestFlush) {
+    return makeEval(
+      HandRank.FiveOfCategory,
+      bestFlush.values,
+      bestFlush.cards.map((c) => c.id),
+      bestFlush.cat,
+    );
   }
 
   // 5. Full (brelan + paire)
-  if (topGroup[1] === 3 && secondGroup && secondGroup[1] >= 2) {
-    return makeEval(HandRank.FullHouse, [topGroup[0], secondGroup[0]]);
+  if (topGroup[1].length === 3 && secondGroup && secondGroup[1].length >= 2) {
+    return makeEval(
+      HandRank.FullHouse,
+      [topGroup[0], secondGroup[0]],
+      [...topGroup[1].map((c) => c.id), ...secondGroup[1].slice(0, 2).map((c) => c.id)],
+    );
   }
 
   // 6. Brelan (3 de même valeur + 2 kickers)
-  if (topGroup[1] === 3) {
+  if (topGroup[1].length === 3) {
     const kickers = allValuesDesc.filter((v) => v !== topGroup[0]).slice(0, 2);
-    return makeEval(HandRank.ThreeOfAKind, [topGroup[0], ...kickers]);
+    return makeEval(
+      HandRank.ThreeOfAKind,
+      [topGroup[0], ...kickers],
+      topGroup[1].map((c) => c.id),
+    );
   }
 
   // 7. Double paire (2 paires + 1 kicker)
-  if (topGroup[1] === 2 && secondGroup && secondGroup[1] === 2) {
+  if (topGroup[1].length === 2 && secondGroup && secondGroup[1].length === 2) {
     const highPair = Math.max(topGroup[0], secondGroup[0]);
     const lowPair = Math.min(topGroup[0], secondGroup[0]);
     const kickers = allValuesDesc
       .filter((v) => v !== highPair && v !== lowPair)
       .slice(0, 1);
-    return makeEval(HandRank.TwoPair, [highPair, lowPair, ...kickers]);
+    return makeEval(
+      HandRank.TwoPair,
+      [highPair, lowPair, ...kickers],
+      [...topGroup[1].map((c) => c.id), ...secondGroup[1].map((c) => c.id)],
+    );
   }
 
   // 8. Paire (2 de même valeur + 3 kickers)
-  if (topGroup[1] === 2) {
+  if (topGroup[1].length === 2) {
     const kickers = allValuesDesc.filter((v) => v !== topGroup[0]).slice(0, 3);
-    return makeEval(HandRank.Pair, [topGroup[0], ...kickers]);
+    return makeEval(
+      HandRank.Pair,
+      [topGroup[0], ...kickers],
+      topGroup[1].map((c) => c.id),
+    );
   }
 
-  // 9. Carte haute (top 5)
-  return makeEval(HandRank.HighCard, allValuesDesc.slice(0, 5));
+  // 9. Carte haute (top 5, highlight the highest card)
+  return makeEval(
+    HandRank.HighCard,
+    allValuesDesc.slice(0, 5),
+    sortedCardsDesc[0] ? [sortedCardsDesc[0].id] : [],
+  );
 }
 
 /**
  * Evaluates a hand of up to 7 cards, supporting 0 or 1 joker (or more, bounded).
  * A joker can take any (category, value) pair to maximize the hand rank & tie-breakers.
  */
-export function evaluateHand(cards: readonly Card[]): EvaluatedHand {
+export const evaluateHand = (cards: readonly Card[]): EvaluatedHand => {
   const fixed: ResolvedCard[] = [];
-  let jokerCount = 0;
+  const jokerIds: string[] = [];
 
   for (const card of cards) {
     if (card.isJoker) {
-      jokerCount++;
+      jokerIds.push(card.id);
     } else {
-      fixed.push({ category: card.category, value: card.value });
+      fixed.push({ id: card.id, category: card.category, value: card.value });
     }
   }
 
-  if (jokerCount === 0) {
+  if (jokerIds.length === 0) {
     return evaluateResolvedCards(fixed);
   }
 
   // Per game rules, a player holds at most 1 joker; cap search if more are passed.
-  const effectiveJokers = Math.min(jokerCount, 2);
+  const activeJokers = jokerIds.slice(0, 2);
   let best: EvaluatedHand | null = null;
 
   const search = (depth: number, current: ResolvedCard[]) => {
-    if (depth === 0) {
+    if (depth === activeJokers.length) {
       const candidate = evaluateResolvedCards(current);
       if (!best || compareEvaluatedHands(candidate, best) > 0) {
         best = candidate;
@@ -171,17 +225,18 @@ export function evaluateHand(cards: readonly Card[]): EvaluatedHand {
       return;
     }
 
+    const jokerId = activeJokers[depth]!;
     for (const category of CATEGORIES) {
       for (let value = MIN_CARD_VALUE; value <= MAX_CARD_VALUE; value++) {
-        current.push({ category, value });
-        search(depth - 1, current);
+        current.push({ id: jokerId, category, value });
+        search(depth + 1, current);
         current.pop();
       }
     }
   };
 
-  search(effectiveJokers, [...fixed]);
-  return best ?? makeEval(HandRank.HighCard, []);
+  search(0, [...fixed]);
+  return best ?? makeEval(HandRank.HighCard, [], []);
 }
 
 /**
@@ -189,9 +244,9 @@ export function evaluateHand(cards: readonly Card[]): EvaluatedHand {
  * 1st = P points, 2nd = P-1, ..., last = 1 point.
  * Exact ties share the same position and the same points (P - position + 1).
  */
-export function rankCyclePlayers(
+export const rankCyclePlayers = (
   inputs: readonly PlayerCycleInput[],
-): PlayerCycleStanding[] {
+): PlayerCycleStanding[] => {
   const totalPlayers = inputs.length;
   if (totalPlayers === 0) {
     return [];

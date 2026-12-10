@@ -29,7 +29,18 @@ const themeSchema = z.object({
   cardTheme: z.enum(CARD_THEMES),
 });
 
-export async function authRoutes(app: FastifyInstance) {
+const avatarSchema = z.object({
+  avatarUrl: z
+    .string()
+    .max(350_000, 'Image trop volumineuse')
+    .refine(
+      (val) => /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(val),
+      'Format image invalide (PNG, JPEG ou WebP uniquement)',
+    )
+    .nullable(),
+});
+
+export const authRoutes = async (app: FastifyInstance) => {
   app.get('/api/auth/me', async (request) => {
     const user = await getCurrentUser(request);
     return {
@@ -75,6 +86,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: users.displayName,
         role: users.role,
         cardTheme: users.cardTheme,
+        avatarUrl: users.avatarUrl,
         isBot: users.isBot,
       });
 
@@ -107,6 +119,7 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: user.displayName,
         role: user.role,
         cardTheme: user.cardTheme,
+        avatarUrl: user.avatarUrl,
         isBot: user.isBot,
       },
     };
@@ -136,6 +149,35 @@ export async function authRoutes(app: FastifyInstance) {
         displayName: users.displayName,
         role: users.role,
         cardTheme: users.cardTheme,
+        avatarUrl: users.avatarUrl,
+        isBot: users.isBot,
+      });
+
+    return { user: updated };
+  });
+
+  app.patch('/api/profile/avatar', async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return;
+
+    const parsed = avatarSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: parsed.error.issues[0]?.message ?? 'Image invalide' });
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({ avatarUrl: parsed.data.avatarUrl })
+      .where(eq(users.id, user.id))
+      .returning({
+        id: users.id,
+        email: users.email,
+        displayName: users.displayName,
+        role: users.role,
+        cardTheme: users.cardTheme,
+        avatarUrl: users.avatarUrl,
         isBot: users.isBot,
       });
 

@@ -43,13 +43,13 @@ export interface HydratedDeckCard {
   revealedDay: number | null;
 }
 
-export function toEngineCard(row: {
+export const toEngineCard = (row: {
   id: number;
   isJoker: boolean;
   categoryId: Category | null;
   value: number | null;
   productName?: string | null;
-}): Card {
+}): Card => {
   if (row.isJoker) {
     return {
       id: String(row.id),
@@ -66,9 +66,9 @@ export function toEngineCard(row: {
   };
 }
 
-export async function hydrateDeckCardRows(
+export const hydrateDeckCardRows = async (
   rows: Array<typeof deckCards.$inferSelect>,
-): Promise<HydratedDeckCard[]> {
+): Promise<HydratedDeckCard[]> => {
   if (rows.length === 0) return [];
 
   const productIds = [
@@ -113,10 +113,10 @@ export async function hydrateDeckCardRows(
  * - Generates and shuffles 5*13*K product cards + K jokers
  * - Deals 5 community cards (revealedDay 1..5) and 2 private cards per player (max 1 joker in hand)
  */
-export async function startCycle(
+export const startCycle = async (
   competitionId: number,
   cycleNumber: number,
-): Promise<typeof cycles.$inferSelect> {
+): Promise<typeof cycles.$inferSelect> => {
   const allUsers = await db.select().from(users).orderBy(asc(users.id));
   if (allUsers.length === 0) {
     throw new Error('Aucun joueur inscrit pour lancer un cycle');
@@ -251,7 +251,7 @@ export async function startCycle(
 /**
  * Opens today's booster (2 cards drawn permanently from the shared shoe).
  */
-export async function openBooster(cycleId: number, userId: number) {
+export const openBooster = async (cycleId: number, userId: number) => {
   return await db.transaction(async (tx) => {
     const [cycle] = await tx
       .select()
@@ -369,12 +369,12 @@ export async function openBooster(cycleId: number, userId: number) {
  * Resolves an opened booster: either keep 1 booster card to replace 1 hand card,
  * or pass (discard both booster cards). All unkept/replaced cards are permanently discarded.
  */
-export async function resolveBooster(
+export const resolveBooster = async (
   cycleId: number,
   userId: number,
   keepBoosterCardId?: number | null,
   discardHandCardId?: number | null,
-) {
+) => {
   return await db.transaction(async (tx) => {
     const [cycle] = await tx
       .select()
@@ -477,7 +477,7 @@ export async function resolveBooster(
  * Lets all bots enrolled in the cycle play their booster for the current day
  * using a simple greedy strategy (evaluates each possible swap with revealed community cards).
  */
-export async function playBotsForCurrentDay(cycleId: number): Promise<void> {
+export const playBotsForCurrentDay = async (cycleId: number): Promise<void> => {
   const [cycle] = await db
     .select()
     .from(cycles)
@@ -554,7 +554,7 @@ export async function playBotsForCurrentDay(cycleId: number): Promise<void> {
   }
 }
 
-async function awardBadge(userId: number, badgeCode: string) {
+const awardBadge = async (userId: number, badgeCode: string) => {
   const [badge] = await db
     .select()
     .from(badges)
@@ -575,7 +575,7 @@ async function awardBadge(userId: number, badgeCode: string) {
  * - Awards badges
  * - Starts the next cycle OR completes the competition
  */
-export async function resolveCycle(cycleId: number) {
+export const resolveCycle = async (cycleId: number) => {
   const [cycle] = await db
     .select()
     .from(cycles)
@@ -722,7 +722,7 @@ export async function resolveCycle(cycleId: number) {
  * Advances the active cycle by 1 day (bots play, open boosters are discarded,
  * day increments 1..5, or cycle resolves after day 5).
  */
-export async function advanceCycleDay(cycleId: number) {
+export const advanceCycleDay = async (cycleId: number) => {
   const [cycle] = await db
     .select()
     .from(cycles)

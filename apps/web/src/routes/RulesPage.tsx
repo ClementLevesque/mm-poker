@@ -30,7 +30,7 @@ const HAND_DESCRIPTIONS: Array<{ rank: HandRank; desc: string }> = [
   },
 ];
 
-export function RulesPage() {
+export const RulesPage = () => {
   return (
     <div className="space-y-6 pb-16 max-w-3xl">
       <div>

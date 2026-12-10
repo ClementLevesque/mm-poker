@@ -8,7 +8,7 @@ import {
 } from '@mm-poker/game-engine';
 import { api } from '../lib/api';
 
-export function LoginPage() {
+export const LoginPage = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [email, setEmail] = useState('');
@@ -70,7 +70,7 @@ export function LoginPage() {
         <button
           type="submit"
           disabled={loginMutation.isPending}
-          className="w-full rounded-xl bg-emerald-700 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+          className="w-full rounded-xl bg-mm-action py-2.5 text-sm font-bold text-white hover:bg-mm-action-hover disabled:opacity-50 transition"
         >
           {loginMutation.isPending ? 'Connexion…' : 'Se connecter'}
         </button>
@@ -86,7 +86,7 @@ export function LoginPage() {
   );
 }
 
-export function RegisterPage() {
+export const RegisterPage = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [displayName, setDisplayName] = useState('');
@@ -186,7 +186,7 @@ export function RegisterPage() {
         <button
           type="submit"
           disabled={registerMutation.isPending}
-          className="w-full rounded-xl bg-emerald-700 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+          className="w-full rounded-xl bg-mm-action py-2.5 text-sm font-bold text-white hover:bg-mm-action-hover disabled:opacity-50 transition"
         >
           {registerMutation.isPending ? 'Création…' : 'S’inscrire et jouer'}
         </button>

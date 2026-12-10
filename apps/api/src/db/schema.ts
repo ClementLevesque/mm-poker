@@ -48,6 +48,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   role: userRoleEnum('role').notNull().default('player'),
   cardTheme: cardThemeEnum('card_theme').notNull().default('classic'),
+  avatarUrl: text('avatar_url'),
   isBot: boolean('is_bot').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()

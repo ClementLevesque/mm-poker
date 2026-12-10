@@ -6,6 +6,7 @@ export interface SafeUser {
   displayName: string;
   role: 'player' | 'admin';
   cardTheme: CardTheme;
+  avatarUrl: string | null;
   isBot: boolean;
 }
 
@@ -51,6 +52,16 @@ export interface PlayState {
     status: 'available' | 'opened' | 'resolved';
     cards: HydratedDeckCard[];
   };
+  lastCompletedCycle?: {
+    cycleId: number;
+    cycleNumber: number;
+    handLabel: string;
+    points: number;
+    position: number;
+    participantsCount: number;
+    myTotalPoints: number;
+    competitionCompleted: boolean;
+  } | null;
 }
 
 export interface CompetitionListItem {
@@ -70,6 +81,23 @@ export interface CompetitionListItem {
   }>;
 }
 
+export interface CycleHistoryEntry {
+  cycleId: number;
+  cycleNumber: number;
+  resolvedAt: string | null;
+  communityCards: HydratedDeckCard[];
+  standings: Array<{
+    userId: number;
+    displayName: string;
+    avatarUrl: string | null;
+    isBot: boolean;
+    position: number;
+    handLabel: string;
+    points: number;
+    privateCards: HydratedDeckCard[];
+  }>;
+}
+
 export interface CompetitionDetailResponse {
   competition: {
     id: number;
@@ -78,15 +106,11 @@ export interface CompetitionDetailResponse {
     status: 'draft' | 'active' | 'completed';
   };
   leaderboardUnlocked: boolean;
-  myResults?: Array<{
-    cycleNumber: number;
-    handLabel: string;
-    points: number;
-  }>;
   leaderboard: Array<{
     rank: number;
     userId: number;
     displayName: string;
+    avatarUrl: string | null;
     isBot: boolean;
     totalPoints: number;
     cycles: Array<{
@@ -96,10 +120,17 @@ export interface CompetitionDetailResponse {
       points: number;
     }>;
   }>;
+  cyclesHistory: CycleHistoryEntry[];
 }
 
 export interface ProfileResponse {
   user: SafeUser;
+  trophies: Array<{
+    competitionId: number;
+    competitionName: string;
+    totalPoints: number;
+    endedAt: string | null;
+  }>;
   badges: Array<{
     id: number;
     code: string;
@@ -134,6 +165,7 @@ export interface DemoStateResponse {
     displayName: string;
     role: 'player' | 'admin';
     cardTheme: CardTheme;
+    avatarUrl: string | null;
   }>;
   botCount: number;
   activeCycle: {
@@ -145,14 +177,18 @@ export interface DemoStateResponse {
   } | null;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
+  const headers: Record<string, string> = {};
+  if (init?.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
   const res = await fetch(path, {
     credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
     ...init,
+    headers: {
+      ...headers,
+      ...(init?.headers as Record<string, string> | undefined),
+    },
   });
 
   const data = await res.json().catch(() => ({}));
@@ -184,6 +220,11 @@ export const api = {
     request<{ user: SafeUser }>('/api/profile/theme', {
       method: 'PATCH',
       body: JSON.stringify({ cardTheme }),
+    }),
+  updateAvatar: (avatarUrl: string | null) =>
+    request<{ user: SafeUser }>('/api/profile/avatar', {
+      method: 'PATCH',
+      body: JSON.stringify({ avatarUrl }),
     }),
   play: (competitionId?: number) =>
     request<PlayState>(competitionId ? `/api/play/${competitionId}` : '/api/play'),

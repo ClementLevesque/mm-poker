@@ -13,16 +13,17 @@ export type SafeUser = {
   displayName: string;
   role: 'player' | 'admin';
   cardTheme: 'pokemon' | 'mtg' | 'classic';
+  avatarUrl: string | null;
   isBot: boolean;
 };
 
-export function hashPassword(password: string): string {
+export const hashPassword = (password: string): string => {
   const salt = randomBytes(16).toString('hex');
   const hash = scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${hash}`;
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+export const verifyPassword = (password: string, stored: string): boolean => {
   const [salt, hashHex] = stored.split(':');
   if (!salt || !hashHex) return false;
   const derived = scryptSync(password, salt, 64);
@@ -31,10 +32,10 @@ export function verifyPassword(password: string, stored: string): boolean {
   return timingSafeEqual(derived, expected);
 }
 
-export async function createUserSession(
+export const createUserSession = async (
   userId: number,
   reply: FastifyReply,
-): Promise<string> {
+): Promise<string> => {
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
@@ -51,10 +52,10 @@ export async function createUserSession(
   return token;
 }
 
-export async function clearUserSession(
+export const clearUserSession = async (
   request: FastifyRequest,
   reply: FastifyReply,
-): Promise<void> {
+): Promise<void> => {
   const token = request.cookies[SESSION_COOKIE_NAME];
   if (token) {
     await db.delete(sessions).where(eq(sessions.token, token));
@@ -62,9 +63,9 @@ export async function clearUserSession(
   reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
 }
 
-export async function getCurrentUser(
+export const getCurrentUser = async (
   request: FastifyRequest,
-): Promise<SafeUser | null> {
+): Promise<SafeUser | null> => {
   const token = request.cookies[SESSION_COOKIE_NAME];
   if (!token) return null;
 
@@ -75,6 +76,7 @@ export async function getCurrentUser(
       displayName: users.displayName,
       role: users.role,
       cardTheme: users.cardTheme,
+      avatarUrl: users.avatarUrl,
       isBot: users.isBot,
     })
     .from(sessions)
@@ -85,10 +87,10 @@ export async function getCurrentUser(
   return rows[0] ?? null;
 }
 
-export async function requireUser(
+export const requireUser = async (
   request: FastifyRequest,
   reply: FastifyReply,
-): Promise<SafeUser | null> {
+): Promise<SafeUser | null> => {
   const user = await getCurrentUser(request);
   if (!user) {
     reply.code(401).send({ error: 'Authentification requise' });
@@ -97,10 +99,10 @@ export async function requireUser(
   return user;
 }
 
-export async function requireAdmin(
+export const requireAdmin = async (
   request: FastifyRequest,
   reply: FastifyReply,
-): Promise<SafeUser | null> {
+): Promise<SafeUser | null> => {
   const user = await requireUser(request, reply);
   if (!user) return null;
   if (user.role !== 'admin' && process.env.DEMO_MODE !== 'true') {

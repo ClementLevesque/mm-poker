@@ -170,6 +170,9 @@ describe('evaluateHand', () => {
     expect(withJokerFlush.rank).toBe(HandRank.FiveOfCategory);
     // Joker becomes boissons-13 to maximize tie-breaker
     expect(withJokerFlush.tieBreakers).toEqual([13, 12, 9, 6, 3]);
+    expect(withJokerFlush.highlightCategory).toBe('boissons');
+    expect(withJokerFlush.contributingCardIds).toContain('joker-1');
+    expect(withJokerFlush.contributingCardIds).toHaveLength(5);
 
     const withJokerFiveOfAKind = evaluateHand([
       c('fruits', 11),

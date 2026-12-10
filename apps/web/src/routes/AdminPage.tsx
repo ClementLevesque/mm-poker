@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 
-export function AdminPage() {
+export const AdminPage = () => {
   const qc = useQueryClient();
   const [name, setName] = useState('Tournoi du Marché');
   const [cyclesCount, setCyclesCount] = useState(4);
@@ -79,7 +79,7 @@ export function AdminPage() {
           <button
             type="submit"
             disabled={createMutation.isPending}
-            className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+            className="rounded-xl bg-mm-action px-5 py-2.5 text-sm font-bold text-white hover:bg-mm-action-hover disabled:opacity-50 transition"
           >
             Créer et démarrer
           </button>

@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../env.js';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +61,7 @@ const DEFAULT_BADGES = [
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataPath = resolve(__dirname, '../../data/products.json');
 
-async function seed() {
+const seed = async () => {
   await db.insert(categories).values(DEFAULT_CATEGORIES).onConflictDoNothing();
   await db.insert(badges).values(DEFAULT_BADGES).onConflictDoNothing();
 
